@@ -42,12 +42,12 @@ EXAMPLES:
 
 ## Parse Arguments
 
-1. For a PR URL, extract org/repo/number and get the branch with `gh pr view <number> --json headRefName`. For a branch name, use it directly.
+1. For a PR URL, extract org/repo/number and get the branch and its base branch with `gh pr view <number> --json headRefName,baseRefName`. For a branch name, use it directly; its base is the repo's default branch (`gh repo view --json defaultBranchRef --jq .defaultBranchRef.name`). `<base>` below means that base branch. Do not assume `main`.
 2. Derive the ticket ID from the branch name (pattern `PROJ-NNNNN` at the start), unless one is given.
 3. **Pull the latest before reading any code.**
 
    ```bash
-   git fetch origin -- "<branch>" main
+   git fetch origin -- "<branch>" "<base>"
    git checkout "<branch>" --
    git pull --ff-only origin "<branch>"   # never `reset --hard`: it discards local work
    git log -1 --format='%h %cI %s'      # record this SHA; every finding is anchored to it
@@ -81,7 +81,7 @@ EXAMPLES:
 
    Verify each prior finding against current code.
 
-5. **Order prior findings against the commit log.** Compare `git log --format='%h %cI %s' origin/main..HEAD` timestamps to each review's `submitted_at`. A finding may predate its fix, and an odd constant may be a reviewer's request.
+5. **Order prior findings against the commit log.** Compare `git log --format='%h %cI %s' origin/<base>..HEAD` timestamps to each review's `submitted_at`. A finding may predate its fix, and an odd constant may be a reviewer's request.
 
 ---
 
@@ -126,7 +126,7 @@ Run all five:
 1. **Ticket before diff**: done in Phase 1.
 2. **Negative space**: list requirements with zero evidence in the diff. For each: pre-existing, another PR, or missing?
 3. **PR description audit**: mark each claim in the PR body *delivered*, *partial*, or *missing in diff*. Examples: "adds X schema + editor form" (is there a form?), "wires Y into Z" (does Z reference Y?), "introduces DLQ handling" (is a DLQ handler exported?).
-4. **Removals in the commit log**: `git log main..HEAD --oneline | grep -iE "remove|delete|rip out|drop"`. Grep for leftovers of each removed surface: type names, JSDoc mentions, case branches, imports.
+4. **Removals in the commit log**: `git log origin/<base>..HEAD --oneline | grep -iE "remove|delete|rip out|drop"`. Grep for leftovers of each removed surface: type names, JSDoc mentions, case branches, imports.
 5. **Repo context**: flag a parallel mechanism where the PR should extend an established pattern.
 
 ### Implicit Requirements
@@ -165,7 +165,7 @@ Even when `commit-fixes` is requested, use `draft-only` if **any** of these is t
 - Memory says the user prefers to curate fixes
 - The ticket is a spike with no ACs
 
-State the mode in the report. Compute the diff against the **merge base**, after a fetch, so a stale local main does not bloat it: `git fetch origin main && git diff origin/main...HEAD --stat`.
+State the mode in the report. Compute the diff against the **merge base**, after a fetch, so a stale local base branch does not bloat it: `git fetch origin <base> && git diff origin/<base>...HEAD --stat`.
 
 ---
 
@@ -191,7 +191,7 @@ Bot comments stay pinned to their original commit, so rebased branches collect s
 
 - Does the file still exist? (`ls -- "<path>"`)
 - Does the symbol still exist? (grep)
-- Did a later commit fix it? (scan `git log main..HEAD --oneline` for the file or an obvious "Fix ..." message)
+- Did a later commit fix it? (scan `git log origin/<base>..HEAD --oneline` for the file or an obvious "Fix ..." message)
 - Is the issue observable at the flagged file:line now?
 
 Reconciliation output:
@@ -232,10 +232,10 @@ When the sweep clears a guard a human asked for, name the producer ("`results` m
 
 In monorepos, run tests per workspace.
 
-- Find affected packages: `git diff origin/main...HEAD --name-only | awk -F/ '{print $1 "/" $2}' | sort -u`.
+- Find affected packages: `git diff origin/<base>...HEAD --name-only | awk -F/ '{print $1 "/" $2}' | sort -u`.
 - Run each one's test command with the repo's runner (bun, jest, vitest).
 - **Set test-only env before giving up.** On env validation errors like "DATABASE_URL required", find the test env the repo documents (its CI workflow, a `.env.test`, or the README) and re-run with it.
-- Passes on `main` but fails on HEAD is Critical; fails on both is pre-existing.
+- Passes on `<base>` but fails on HEAD is Critical; fails on both is pre-existing.
 - `TypeError: X is not a function` or `X is undefined` means a broken import. Report it as **Critical**: the suite fails CI.
 
 ### Probes: light e2e beyond the PR's tests
@@ -243,12 +243,12 @@ In monorepos, run tests per workspace.
 The PR's tests cover what the author thought to check. Run the change with a few inputs they did not write, to find what it breaks next to what it fixes.
 
 - Pick inputs from the change. For a prompt or parser: near misses, phrasings the new rule should leave alone, and inputs the old code handled. For an endpoint or handler: the request a real client sends, a missing field, and a repeat call. For UI: load the page the diff touches and use the changed control once.
-- Run each probe on the PR head and on `main`, in the same window. A finding is a result that changed and should not have, or one that should have changed and did not.
+- Run each probe on the PR head and on `<base>`, in the same window. A finding is a result that changed and should not have, or one that should have changed and did not.
 - Run each probe that calls a model at least twice per side. Report a change only when the reps agree.
 - Keep it to a few minutes: a throwaway test file, a script, a curl, or a short browser pass. Do not seed shared data, send real messages, or call production.
 - Work in a scratch worktree. Do not commit or push probe files, and do not leave them in the PR branch or a checkout someone else uses. Remove the worktree when done.
 - Never put API keys or secrets in probe commands, shell history, or files. If a probe needs a key, ask the user to supply it through their own environment, or skip the probe and say so. Never print a key.
-- A probe finding is about production behavior, so the test-only cap does not apply. Name the input, the `main` result and the head result in the Issue cell.
+- A probe finding is about production behavior, so the test-only cap does not apply. Name the input, the `<base>` result and the head result in the Issue cell.
 
 ---
 
@@ -306,7 +306,7 @@ Include type-check per package if run. A TS error the PR caused is Critical, eve
 
 ### Probes
 
-One line per probe: the input, the `main` result, the head result, and the rep count. If none ran, write "None run" and the reason.
+One line per probe: the input, the `<base>` result, the head result, and the rep count. If none ran, write "None run" and the reason.
 
 ### Scope Creep
 
